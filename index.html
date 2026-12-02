@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>並走！～PARALLEL NIGHT (Ver.0.26)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@300;500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- ============================================================
+         UPPER 2/3: FRONT CAB PERSPECTIVE VIEW (NIGHT ELEVATED VIADUCT)
+         ============================================================ -->
+    <section id="view-section">
+      <canvas id="main-canvas"></canvas>
+      <div class="windshield-frame"></div>
+
+      <!-- Top HUD: Left = Unified Frame (Signal + Delay + Parallel Zoom), Right = Controls + Driver -->
+      <div id="top-hud">
+        <div class="hud-left">
+          <div class="hud-left-unified">
+            <!-- Enlarged Signal Aspect + Distance -->
+            <div class="hud-signal-card">
+              <div class="signal-dots">
+                <span class="sig-dot" id="msig-0"></span>
+                <span class="sig-dot" id="msig-1"></span>
+                <span class="sig-dot" id="msig-2"></span>
+                <span class="sig-dot green" id="msig-3"></span>
+              </div>
+              <div class="signal-mini-text">
+                <span class="sig-aspect-jp" id="sig-aspect-jp">進行</span>
+                <span class="sig-aspect-sub" id="sig-aspect-sub">PROCEED</span>
+                <span class="sig-dist-text" id="sig-dist-text">あと --m</span>
+              </div>
+            </div>
+
+            <!-- 5.0-Second On-Time / Delay Status (Dot removed to avoid confusion with signal) -->
+            <div class="hud-schedule-card">
+              <div class="schedule-top">
+                <div class="schedule-text-group">
+                  <span class="schedule-jp" id="schedule-jp">定通見込</span>
+                  <span class="schedule-en" id="schedule-en">ON TIME</span>
+                </div>
+              </div>
+              <div class="sweep-track"><div id="sweep-fill"></div></div>
+            </div>
+
+            <!-- Vertical Zoomed Parallel Alignment Radar (Same Width inside Unified Frame) -->
+            <div class="hud-parallel-zoom">
+              <div class="pz-header" style="font-family:var(--font-mono);font-size:9px;color:var(--text-secondary);">外8 / 内6</div>
+              <div class="pz-tracks">
+                <div class="pz-rail left"></div>
+                <div class="pz-rail right"></div>
+                <div class="pz-nose-line"></div>
+                <div class="pz-train self" id="pz-self-train">
+                  <div class="pz-car"></div><div class="pz-car"></div><div class="pz-car"></div><div class="pz-car"></div>
+                  <div class="pz-car"></div><div class="pz-car"></div><div class="pz-car"></div><div class="pz-car"></div>
+                </div>
+                <div class="pz-train rival" id="pz-rival-train">
+                  <div class="pz-car"></div><div class="pz-car"></div><div class="pz-car"></div>
+                  <div class="pz-car"></div><div class="pz-car"></div><div class="pz-car"></div>
+                </div>
+              </div>
+              <div class="pz-delta" id="pz-delta-text">相手 +450m</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-right-stack">
+          <div class="hud-right">
+            <span class="diff-pill" id="hud-diff-pill">STANDARD</span>
+            <button class="hud-icon-btn" id="btn-sound" title="Audio Toggle (M)">
+              <span id="sound-icon">🔊</span><span id="sound-label">ON</span>
+            </button>
+            <button class="hud-icon-btn" id="btn-pause" title="Pause (Esc)">⏸</button>
+            <button class="hud-icon-btn" id="btn-quick-restart" title="Restart (R)">↻</button>
+          </div>
+
+          <!-- Top-Right Driver Square Icon (Custom Portraits) + Opening Speech Bubble -->
+          <div class="hud-driver-row">
+            <div id="driver-speech-bubble"></div>
+            <div class="hud-driver-widget">
+              <div class="square-portrait-wrap" id="driver-frame">
+                <img class="driver-portrait-img" id="drv-img-normal" src="assets/driver_normal.webp" alt="運転士（通常）" />
+                <img class="driver-portrait-img" id="drv-img-anxious" src="assets/driver_anxious.webp" alt="運転士（困り）" style="display:none;" />
+                <img class="driver-portrait-img" id="drv-img-talk" src="assets/driver_talk.webp" alt="運転士（喋る）" style="display:none;" />
+                <img class="driver-portrait-img" id="drv-img-parallel" src="assets/driver_parallel.webp" alt="運転士（並走）" style="display:none;" />
+              </div>
+              <div class="driver-status-pill" id="driver-status-pill">FOCUSED</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Parallel Sync Floating Indicator -->
+      <div id="parallel-badge">
+        <span class="sync-pulse"></span>
+        <div class="sync-labels">
+          <span class="sync-title" id="sync-title-text">PARALLEL SYNC</span>
+          <span class="sync-sub" id="sync-sub-text">並走維持中</span>
+        </div>
+      </div>
+
+      <!-- Contextual Alert / Event Banner -->
+      <div id="event-banner"></div>
+
+      <!-- LINE-Style Passenger Voice Popup (appears only on new messages) -->
+      <div id="passenger-toast">
+        <div class="passenger-icon-box" id="passenger-frame">
+          <svg class="portrait-svg" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="paxBg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#222a3e" />
+                <stop offset="100%" stop-color="#0d1220" />
+              </linearGradient>
+            </defs>
+            <rect width="120" height="120" fill="url(#paxBg)" />
+            <rect x="8" y="10" width="104" height="58" rx="8" fill="#091022" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" />
+            <line x1="16" y1="30" x2="104" y2="30" stroke="rgba(255,210,120,0.16)" stroke-width="2" />
+            <path d="M18 120 C22 95 36 86 60 86 C84 86 98 95 102 120 Z" fill="#2c3a56" />
+            <path d="M40 86 Q60 98 80 86 L76 98 Q60 107 44 98 Z" fill="#4f6d9a" />
+            <path d="M30 46 C28 70 32 82 40 86 L80 86 C88 82 92 70 90 46 C90 24 76 18 60 18 C44 18 30 24 30 46 Z" fill="#231f2e" />
+            <path d="M38 46 C38 68 46 80 60 80 C74 80 82 68 82 46 C82 32 72 28 60 28 C48 28 38 32 38 46 Z" fill="#f5d5be" />
+            <path d="M34 45 C42 32 54 32 62 39 C70 32 78 33 86 45 C86 24 74 18 60 18 C46 18 34 24 34 45 Z" fill="#282336" />
+            <rect x="30" y="48" width="7" height="16" rx="3.5" fill="#9fb0ce" />
+            <rect x="83" y="48" width="7" height="16" rx="3.5" fill="#9fb0ce" />
+
+            <g id="pax-face-relaxed">
+              <path d="M44 50 Q49 48 53 50" fill="none" stroke="#282336" stroke-width="2" stroke-linecap="round" />
+              <path d="M67 50 Q71 48 76 50" fill="none" stroke="#282336" stroke-width="2" stroke-linecap="round" />
+              <circle cx="49" cy="56" r="2.8" fill="#1b1826" />
+              <circle cx="71" cy="56" r="2.8" fill="#1b1826" />
+              <path d="M55 68 Q60 71 65 68" fill="none" stroke="#96614d" stroke-width="2" stroke-linecap="round" />
+            </g>
+
+            <g id="pax-face-delighted" style="display:none;">
+              <path d="M45 56 Q49 51 53 56" fill="none" stroke="#1b1826" stroke-width="2.4" stroke-linecap="round" />
+              <path d="M67 56 Q71 51 75 56" fill="none" stroke="#1b1826" stroke-width="2.4" stroke-linecap="round" />
+              <ellipse cx="43" cy="62" rx="4" ry="2.2" fill="rgba(255,120,145,0.38)" />
+              <ellipse cx="77" cy="62" rx="4" ry="2.2" fill="rgba(255,120,145,0.38)" />
+              <path d="M53 66 Q60 74 67 66 Z" fill="#d96c6c" />
+              <path d="M96 24 L98 29 L103 31 L98 33 L96 38 L94 33 L89 31 L94 29 Z" fill="#ffb830" />
+            </g>
+
+            <g id="pax-face-uneasy" style="display:none;">
+              <path d="M44 51 L54 49" stroke="#282336" stroke-width="2.2" stroke-linecap="round" />
+              <path d="M66 49 L76 51" stroke="#282336" stroke-width="2.2" stroke-linecap="round" />
+              <circle cx="51" cy="56" r="2.8" fill="#1b1826" />
+              <circle cx="73" cy="56" r="2.8" fill="#1b1826" />
+              <line x1="54" y1="69" x2="66" y2="69" stroke="#96614d" stroke-width="2.2" stroke-linecap="round" />
+            </g>
+
+            <g id="pax-face-annoyed" style="display:none;">
+              <path d="M43 48 L54 53" stroke="#282336" stroke-width="2.5" stroke-linecap="round" />
+              <path d="M77 48 L66 53" stroke="#282336" stroke-width="2.5" stroke-linecap="round" />
+              <circle cx="49" cy="57" r="2.8" fill="#1b1826" />
+              <circle cx="71" cy="57" r="2.8" fill="#1b1826" />
+              <path d="M53 71 Q60 66 67 71" fill="none" stroke="#96614d" stroke-width="2.3" stroke-linecap="round" />
+              <path d="M90 22 L96 28 M96 22 L90 28" stroke="#ff4560" stroke-width="2.4" stroke-linecap="round" />
+            </g>
+          </svg>
+        </div>
+        <div class="line-bubble-wrap">
+          <div class="line-bubble-meta">
+            <span>乗客</span>
+            <span id="passenger-mood-tag" style="color: var(--emerald); font-weight:700;">快適</span>
+          </div>
+          <div class="line-bubble" id="passenger-bubble">
+            夜の複々線、視界が抜けていて気持ちいいな。
+          </div>
+        </div>
+      </div>
+
+      <!-- Real-Time Score Popup Stack (Bottom-Right of Cab View) -->
+      <div id="score-popup-stack"></div>
+
+      <!-- Bottom-Right: Vertical One-Handle Mascon (Left) + Digital Discomfort Readout (Right) -->
+      <div id="hud-bottom-right-group">
+        <div class="one-handle-mascon vertical" id="mascon-row">
+          <button class="oh-btn oh-brake" id="btn-notch-brake" type="button" aria-label="ブレーキ（減速）">
+            <span class="oh-arrow">▲</span>
+            <span class="oh-label">減速</span>
+          </button>
+          <button class="oh-center" id="btn-notch-neutral" type="button" title="タップで惰行（N）">
+            <span class="oh-handle-slot" aria-hidden="true">
+              <span class="oh-slot-rail"></span>
+              <span class="oh-tbar" id="mascon-tbar"></span>
+            </span>
+            <span class="oh-current-notch neutral" id="mascon-current-notch">N</span>
+          </button>
+          <button class="oh-btn oh-power" id="btn-notch-power" type="button" aria-label="力行（加速）">
+            <span class="oh-arrow">▼</span>
+            <span class="oh-label">加速</span>
+          </button>
+        </div>
+        <div id="hud-suspicion-box">
+          <span class="hud-suspicion-label">違和感</span>
+          <span class="suspicion-digital-lg" id="suspicion-pct">000%</span>
+        </div>
+      </div>
+
+      <!-- Upper View Bottom Overlay: Full-Width Route Indicator -->
+      <div id="view-bottom-hud">
+
+        <div class="view-route-bar">
+          <div class="route-nodes">
+            <span id="rn-start">START 550m</span>
+            <span id="rn-a">明吉 1000m</span>
+            <span id="rn-b">本澄白河 2300m</span>
+            <span id="rn-end">武迫 3600m</span>
+          </div>
+          <div class="route-track">
+            <div class="route-tick" id="tick-a" style="left: 18.75%;"></div>
+            <div class="route-tick" id="tick-b" style="left: 59.375%;"></div>
+            <div id="route-progress-fill"></div>
+            <div id="route-rival-dot" title="相手列車"></div>
+            <div id="route-player-dot" title="自列車"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         LOWER 1/3: 3-PANEL CAB CONSOLE (OFF LEFT | WHITE SPEEDO | 特急 RIGHT)
+         ============================================================ -->
+    <section id="console-section">
+      <!-- Left Console Monitor (Brake Assist + Novice Auto-Drive Badge) -->
+      <div class="cab-monitor-bezel">
+        <div class="cab-lcd-off">
+          <div id="assist-badge">ブレーキアシスト</div>
+          <div id="auto-drive-badge">自動進行中</div>
+        </div>
+      </div>
+
+      <!-- Center Recessed Analog Speedometer (No LIMIT tag; cropped to 40-60-80-100) -->
+      <div class="console-speedo-well">
+        <canvas id="speedo-canvas"></canvas>
+        <div id="speedo-overflow-callout">103 km/h</div>
+        <div class="speedo-glass-glare"></div>
+      </div>
+
+      <!-- Right Console Monitor (Black Panel + Orange 特急) -->
+      <div class="cab-monitor-bezel">
+        <div class="cab-lcd-right">
+          <div class="cab-lcd-header-bar"></div>
+          <div class="express-badge">特急</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         TITLE OVERLAY (Translucent Glass over Live Animated Viaduct)
+         ============================================================ -->
+    <div class="overlay-backdrop" id="title-overlay">
+      <div class="modal-card" style="position: relative;">
+        <span class="title-ver-badge" id="title-ver-badge">Ver.0.26</span>
+        <div class="title-eyebrow">MIDNIGHT QUAD-TRACK EXPRESS SIMULATOR</div>
+        <h1 class="title-main">並走！～PARALLEL NIGHT</h1>
+        <div class="title-jp">複々線並走シミュレーション</div>
+        <p class="title-desc">
+          あなたは特急の運転士です。内側線を発車してくる急行と、美しく並走してください。<br />
+          ただし乗客から不自然な時間調整を見抜かれないように……
+        </p>
+
+        <div class="diff-grid" id="diff-grid">
+          <button class="diff-card" data-diff="novice">
+            <div class="diff-card-en">NOVICE</div>
+            <div class="diff-card-jp">初級</div>
+            <ul class="diff-card-list">
+              <li>▼ブレーキアシストあり</li>
+              <li>▼最初は自動進行</li>
+            </ul>
+            <div class="diff-card-tagline">気楽に列車の並走を楽しもう</div>
+          </button>
+          <button class="diff-card selected" data-diff="standard">
+            <div class="diff-card-en">STANDARD</div>
+            <div class="diff-card-jp">中級</div>
+            <ul class="diff-card-list">
+              <li>▼ブレーキアシストあり</li>
+              <li>▼少し手前からスタート</li>
+              <li>▼先行する各駅停車出現</li>
+            </ul>
+            <div class="diff-card-tagline">キレイな並走を目指そう</div>
+          </button>
+          <button class="diff-card" data-diff="expert">
+            <div class="diff-card-en">EXPERT</div>
+            <div class="diff-card-jp">上級</div>
+            <ul class="diff-card-list">
+              <li>▼先行する各駅停車出現</li>
+              <li>▼かなり手前からスタート</li>
+              <li>▼先行列車初期位置・速度がランダム</li>
+              <li>▼相手列車がランダム遅延</li>
+              <li>▼並走判定がシビア</li>
+            </ul>
+            <div class="diff-card-tagline" style="color: var(--amber);">ちょっと難しいかもしれない</div>
+          </button>
+        </div>
+
+        <div class="title-cta-stack">
+          <button class="btn-primary btn-start-lg" id="btn-start">乗務開始 / DEPART</button>
+          <div class="title-sub-links">
+            <button class="help-link-btn" id="btn-open-help">[操作方法の説明]</button>
+            <button class="help-link-btn" id="btn-open-score">[スコア]</button>
+            <button class="help-link-btn" id="btn-open-audio">[音声設定]</button>
+            <button class="help-link-btn" id="btn-open-testrun">[試運転]</button>
+            <button class="help-link-btn" id="btn-open-about">[このゲームについて]</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         HELP / CONTROLS & SIGNAL ASPECTS MODAL
+         ============================================================ -->
+    <div class="overlay-backdrop hidden" id="help-overlay">
+      <div class="modal-card" style="max-width: 560px;">
+        <div class="title-eyebrow">OPERATION MANUAL</div>
+        <h2 class="title-main" style="font-size: 26px; margin-bottom: 14px;">操作方法・信号現示</h2>
+
+        <div class="setup-panel" style="margin-bottom: 14px;">
+          <div class="setup-panel-title">
+            <span>CONTROLS / 操作方法</span>
+          </div>
+          <div class="key-hints" style="font-size: 12px; line-height: 1.9;">
+            <div><span class="kbd">W</span> / <span class="kbd">↑</span> または <strong>▲減速</strong> ： ブレーキ（B1〜B5）</div>
+            <div><span class="kbd">S</span> / <span class="kbd">↓</span> または <strong>▼加速</strong> ： 力行（P1〜P4）</div>
+            <div><span class="kbd">Space</span> / <span class="kbd">N</span> または <strong>中央タップ</strong> ： 惰行（N）</div>
+            <div><span class="kbd">Esc</span> ポーズ &nbsp;/&nbsp; <span class="kbd">R</span> リトライ &nbsp;/&nbsp; <span class="kbd">M</span> 音声切替</div>
+          </div>
+        </div>
+
+        <div class="setup-panel" style="margin-bottom: 14px;">
+          <div class="setup-panel-title">
+            <span>BRAKE ASSIST / ブレーキアシスト（初級・中級）</span>
+          </div>
+          <div style="font-size: 12px; line-height: 1.7; color: var(--text-secondary);">
+            制限信号（抑速・減速・注意・停止）に超過速度で接近した際、自動で適切なブレーキをかけて減速を補助します。上級では無効です。
+          </div>
+        </div>
+
+        <div class="setup-panel" style="margin-bottom: 18px;">
+          <div class="setup-panel-title">
+            <span>SIGNAL ASPECTS / 信号現示</span>
+            <span>SPEED LIMIT</span>
+          </div>
+          <div class="legend-list">
+            <div class="legend-item">
+              <span class="mini-lamps"><i style="background:#26f092;box-shadow:0 0 6px #26f092;"></i></span>
+              <strong style="color:var(--emerald);">進行</strong> — 制限なし（最高 120 km/h）
+            </div>
+            <div class="legend-item">
+              <span class="mini-lamps blink-reduced">
+                <i style="background:#ffb830;box-shadow:0 0 6px #ffb830;"></i>
+                <i style="background:#26f092;box-shadow:0 0 6px #26f092;"></i>
+              </span>
+              <strong style="color:var(--cyan);">抑速</strong> — 105 km/h 以下（点滅）
+            </div>
+            <div class="legend-item">
+              <span class="mini-lamps">
+                <i style="background:#ffb830;box-shadow:0 0 6px #ffb830;"></i>
+                <i style="background:#26f092;box-shadow:0 0 6px #26f092;"></i>
+              </span>
+              <strong style="color:var(--amber);">減速</strong> — 75 km/h 以下
+            </div>
+            <div class="legend-item">
+              <span class="mini-lamps">
+                <i style="background:#ffb830;box-shadow:0 0 6px #ffb830;"></i>
+              </span>
+              <strong style="color:var(--amber);">注意</strong> — 45 km/h 以下
+            </div>
+            <div class="legend-item">
+              <span class="mini-lamps">
+                <i style="background:#ff3b52;box-shadow:0 0 6px #ff3b52;"></i>
+              </span>
+              <strong style="color:var(--crimson);">停止</strong> — 0 km/h（停止）
+            </div>
+          </div>
+        </div>
+
+        <div style="text-align: center;">
+          <button class="btn-primary" id="btn-close-help" style="width: 100%;">閉じる / CLOSE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         SCORE RECORDS MODAL
+         ============================================================ -->
+    <div class="overlay-backdrop hidden" id="score-overlay">
+      <div class="modal-card" style="max-width: 600px;">
+        <div class="title-eyebrow">OPERATION RECORDS</div>
+        <div class="score-modal-header">
+          <h2 class="title-main" style="font-size: 26px; margin: 0;">スコア記録</h2>
+          <button class="help-link-btn" id="btn-open-memo">[メモ]</button>
+        </div>
+
+        <div class="score-tabs" id="score-tabs">
+          <button class="score-tab-btn active" data-sdiff="novice">初級</button>
+          <button class="score-tab-btn" data-sdiff="standard">中級</button>
+          <button class="score-tab-btn" data-sdiff="expert">上級</button>
+        </div>
+
+        <div class="setup-panel" style="margin-bottom: 16px;">
+          <div class="setup-panel-title">
+            <span>TOP 10 RECORDS</span>
+            <span id="score-diff-label">初級</span>
+          </div>
+          <div class="score-list" id="score-list"></div>
+        </div>
+
+        <div style="text-align: center;">
+          <button class="btn-primary" id="btn-close-score" style="width: 100%;">閉じる / CLOSE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         SPECIAL BONUS MEMO MODAL (別窓)
+         ============================================================ -->
+    <div class="overlay-backdrop hidden" id="memo-overlay">
+      <div class="modal-card" style="max-width: 520px;">
+        <div class="title-eyebrow">SPECIAL BONUS MEMO</div>
+        <h2 class="title-main" style="font-size: 24px; margin-bottom: 14px;">特別ボーナス メモ</h2>
+
+        <div class="setup-panel" style="margin-bottom: 18px;">
+          <div class="setup-panel-title">
+            <span>BONUS LIST</span>
+            <span>CONDITION</span>
+          </div>
+          <div class="memo-list">
+            <div class="memo-row">
+              <strong>シンクロ！</strong>
+              <span>中級以上で相手列車とほぼ同じ速度を保って並走する</span>
+            </div>
+            <div class="memo-row">
+              <strong>電車サンドイッチ</strong>
+              <span>自車と相手列車で、待避各停を挟み込んで追い越す</span>
+            </div>
+            <div class="memo-row">
+              <strong>下って行く並走が最高！</strong>
+              <span>相手列車が下り勾配へ潜る区間で並走する</span>
+            </div>
+            <div class="memo-row">
+              <strong>登ってくる並走が最高！</strong>
+              <span>相手列車が上り勾配から上がってくる区間で並走する</span>
+            </div>
+            <div class="memo-row">
+              <strong>追いついた！</strong>
+              <span>大きく引き離された状態から先頭並走まで追いつく</span>
+            </div>
+            <div class="memo-row">
+              <strong>夜の複々線、最高速度で</strong>
+              <span>自車の速度が最高速度（120 km/h）に達する</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="text-align: center;">
+          <button class="btn-primary" id="btn-close-memo" style="width: 100%;">閉じる / CLOSE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         AUDIO SETTINGS MODAL (別窓)
+         ============================================================ -->
+    <div class="overlay-backdrop hidden" id="audio-overlay">
+      <div class="modal-card" style="max-width: 480px;">
+        <div class="title-eyebrow">AUDIO SETTINGS</div>
+        <h2 class="title-main" style="font-size: 24px; margin-bottom: 14px;">音声設定</h2>
+
+        <div class="setup-panel" style="margin-bottom: 14px;">
+          <div class="setup-panel-title">
+            <span>TITLE SCREEN / トップ画面</span>
+          </div>
+          <div class="audio-slider-row">
+            <label for="vol-title-bgm">トップ画面BGM音量</label>
+            <input type="range" id="vol-title-bgm" min="0" max="100" value="50" />
+            <span class="audio-val" id="vol-title-bgm-val">50%</span>
+          </div>
+        </div>
+
+        <div class="setup-panel" style="margin-bottom: 18px;">
+          <div class="setup-panel-title">
+            <span>IN-GAME / ゲーム本編</span>
+          </div>
+          <div class="audio-slider-row">
+            <label for="vol-master">マスター音量</label>
+            <input type="range" id="vol-master" min="0" max="100" value="100" />
+            <span class="audio-val" id="vol-master-val">100%</span>
+          </div>
+          <div class="audio-slider-row">
+            <label for="vol-bgm">BGM音量</label>
+            <input type="range" id="vol-bgm" min="0" max="100" value="50" />
+            <span class="audio-val" id="vol-bgm-val">50%</span>
+          </div>
+          <div class="audio-slider-row">
+            <label for="vol-se">効果音音量</label>
+            <input type="range" id="vol-se" min="0" max="100" value="100" />
+            <span class="audio-val" id="vol-se-val">100%</span>
+          </div>
+          <div class="testrun-row" style="margin-top: 6px; padding-top: 10px; border-top: 1px solid rgba(148,163,184,0.14); border-bottom: none;">
+            <span>BGM音質モード</span>
+            <div class="tr-seg-group" id="audio-bgm-mode">
+              <button type="button" class="tr-seg-btn active" data-light="0">通常</button>
+              <button type="button" class="tr-seg-btn" data-light="1">軽量（省負荷）</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="text-align: center;">
+          <button class="btn-primary" id="btn-close-audio" style="width: 100%;">閉じる / CLOSE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         TEST RUN (試運転) MODAL
+         ============================================================ -->
+    <div class="overlay-backdrop hidden" id="testrun-overlay">
+      <div class="modal-card" style="max-width: 540px;">
+        <div class="title-eyebrow">PRACTICE MODE — NO SCORE RECORDING</div>
+        <h2 class="title-main" style="font-size: 24px; margin-bottom: 12px;">試運転モード</h2>
+        <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 14px;">
+          条件を自由に調整して練習できるモードです（スコア記録には保存されません）。
+        </p>
+
+        <div class="setup-panel" style="margin-bottom: 16px;">
+          <div class="testrun-row">
+            <span>自車スタート位置</span>
+            <div class="tr-seg-group" data-tr-key="startPos">
+              <button type="button" class="tr-seg-btn active" data-val="0">上級</button>
+              <button type="button" class="tr-seg-btn" data-val="250">中級</button>
+              <button type="button" class="tr-seg-btn" data-val="550">初級</button>
+            </div>
+          </div>
+          <div class="testrun-row">
+            <span>先行各停の初期位置</span>
+            <div class="tr-seg-group" data-tr-key="precPos">
+              <button type="button" class="tr-seg-btn" data-val="near">最も手前</button>
+              <button type="button" class="tr-seg-btn active" data-val="std">標準</button>
+              <button type="button" class="tr-seg-btn" data-val="far">最も遠い</button>
+            </div>
+          </div>
+          <div class="testrun-row">
+            <span>先行各停の初期速度</span>
+            <div class="tr-seg-group" data-tr-key="precSpeed">
+              <button type="button" class="tr-seg-btn" data-val="75">最も遅い</button>
+              <button type="button" class="tr-seg-btn active" data-val="80">標準</button>
+              <button type="button" class="tr-seg-btn" data-val="85">最も速い</button>
+            </div>
+          </div>
+          <div class="testrun-row">
+            <span>相手列車の駆け込み遅延</span>
+            <div class="tr-seg-group" data-tr-key="rushDelay">
+              <button type="button" class="tr-seg-btn active" data-val="0">なし</button>
+              <button type="button" class="tr-seg-btn" data-val="2.5">少し</button>
+              <button type="button" class="tr-seg-btn" data-val="5.0">かなり</button>
+            </div>
+          </div>
+          <div class="testrun-row">
+            <span>並走判定</span>
+            <div class="tr-seg-group" data-tr-key="judge">
+              <button type="button" class="tr-seg-btn active" data-val="standard">中級</button>
+              <button type="button" class="tr-seg-btn" data-val="expert">上級</button>
+            </div>
+          </div>
+          <div class="testrun-row">
+            <span>ブレーキアシスト</span>
+            <div class="tr-seg-group" data-tr-key="brakeAssist">
+              <button type="button" class="tr-seg-btn active" data-val="off">なし</button>
+              <button type="button" class="tr-seg-btn" data-val="on">あり</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <button class="btn-primary" id="btn-start-testrun" style="width: 100%;">試運転を開始 / START TEST RUN</button>
+          <button class="btn-secondary" id="btn-close-testrun" style="width: 100%;">閉じる / CLOSE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         ABOUT THIS GAME (このゲームについて) MODAL
+         ============================================================ -->
+    <div class="overlay-backdrop hidden" id="about-overlay">
+      <div class="modal-card" style="max-width: 540px;">
+        <div class="title-eyebrow">ABOUT THIS GAME</div>
+        <h2 class="title-main" style="font-size: 24px; margin-bottom: 12px;">このゲームについて</h2>
+
+        <div class="setup-panel" style="margin-bottom: 12px; font-size: 12.5px; line-height: 1.85; color: #e2e8f0;">
+          <div><strong>ゲーム名：並走！～PARALLEL NIGHT</strong></div>
+          <div><strong>バージョン：<span id="about-ver-text">Ver.0.26</span></strong> &nbsp;／&nbsp; <strong>最終更新日：2026-12-02</strong></div>
+          <div>権利表記：Copyright(C)2026 しーさいど &nbsp;／&nbsp; ライセンス：MIT License</div>
+        </div>
+
+        <div class="setup-panel" style="margin-bottom: 12px; font-size: 12px; line-height: 1.75; color: var(--text-secondary);">
+          <div style="font-weight: 700; color: var(--amber); margin-bottom: 6px;">■ データに関する注記</div>
+          <div style="color: #5eead4; font-weight: 700; margin-bottom: 4px;">
+            ・本ゲームをプレイしても、データが外部へ送信されたりAI学習に利用されることはありません（スコア等はブラウザ内にのみ保存）。
+          </div>
+          <div>・本プロジェクトのコーディング・BGM生成にはAI（Gemini）を使用しています。</div>
+          <div>・本ゲームの走行音・効果音・BGMは Web Audio API によりブラウザ上でリアルタイム合成しています。</div>
+          <div>・本ゲームは実在の鉄道会社様とは一切関係ありません（駅名は全て架空）。</div>
+        </div>
+
+        <div class="setup-panel about-driver-box" style="margin-bottom: 16px;">
+          <img class="about-driver-img" src="assets/driver_normal.webp" alt="運転士アイコン" />
+          <div class="about-driver-text">
+            <div class="about-driver-name">運転士……「架線柱ちゃん」より</div>
+            <div class="about-driver-desc">
+              （「架線柱ちゃん」は、しーさいどによる鉄道系擬人化創作のキャラクターで、沢山のキャラクターが居ます。よろしくね！）
+            </div>
+          </div>
+        </div>
+
+        <div style="text-align: center;">
+          <button class="btn-primary" id="btn-close-about" style="width: 100%;">閉じる / CLOSE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2.5-Second Launch Cushion Overlay -->
+    <div id="launch-overlay">
+      <div class="launch-title">並走開始！</div>
+      <div class="launch-sub" id="launch-sub-text"></div>
+    </div>
+
+    <!-- ============================================================
+         PAUSE OVERLAY
+         ============================================================ -->
+    <div class="overlay-backdrop hidden" id="pause-overlay">
+      <div class="modal-card" style="max-width: 420px; text-align: center;">
+        <div class="title-eyebrow">SYSTEM PAUSED</div>
+        <h2 class="title-main" style="font-size: 28px; margin-bottom: 10px;">PAUSED</h2>
+        <p style="font-size: 12.5px; color: var(--text-secondary); margin-bottom: 22px;">
+          運転を一時停止しています。乗務を再開するか、タイトルへ戻ることができます。
+        </p>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <button class="btn-primary" id="btn-resume">乗務再開 / RESUME</button>
+          <button class="btn-secondary" id="btn-pause-retry">最初からやり直す / RETRY</button>
+          <button class="btn-secondary" id="btn-pause-title">タイトルへ戻る / TITLE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         RESULT / GAME OVER OVERLAY
+         ============================================================ -->
+    <div class="overlay-backdrop hidden" id="result-overlay">
+      <div class="modal-card">
+        <div class="result-header">
+          <div>
+            <div class="title-eyebrow" id="res-eyebrow">ARRIVING 武迫 — RUN COMPLETE</div>
+            <h2 class="title-main" id="res-title" style="font-size: 30px; margin-bottom: 2px;">OPERATION REPORT</h2>
+            <div style="font-size: 12px; color: var(--text-secondary);" id="res-subtitle">武迫駅減速開始地点(3600m)到達・乗務評価</div>
+          </div>
+          <div class="grade-badge" id="res-grade">S</div>
+        </div>
+
+        <div class="gameover-reason" id="res-gameover-box" style="display:none;"></div>
+
+        <div class="metrics-grid">
+          <div class="metric-box">
+            <div class="metric-k">PARALLEL SYNC</div>
+            <div class="metric-v" id="res-sync" style="color: var(--emerald);">0%</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-k">IMPRESSION / 感動</div>
+            <div class="metric-v" id="res-comfort" style="color: var(--cyan);">0%</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-k">SIGNAL OBEY</div>
+            <div class="metric-v" id="res-signals">PERFECT</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-k">TOTAL SCORE</div>
+            <div class="metric-v" id="res-score">0</div>
+          </div>
+        </div>
+
+        <div class="score-breakdown" id="res-score-breakdown"></div>
+
+        <div class="res-chart-share-row">
+          <div class="chart-box" style="margin-bottom: 0;">
+            <div class="chart-header">
+              <span>TELEMETRY — RELATIVE GAP (SELF − RIVAL)</span>
+              <span><span style="color:var(--cyan);">● GAP</span> &nbsp; <span style="color:var(--emerald);">■ 並走ゾーン</span></span>
+            </div>
+            <canvas id="telemetry-canvas"></canvas>
+          </div>
+          <div class="res-share-col">
+            <button class="btn-secondary" id="btn-res-copy" type="button">SNSコピー</button>
+            <button class="btn-secondary btn-x-post" id="btn-res-x" type="button">Xでポスト</button>
+          </div>
+        </div>
+
+        <div class="cta-row">
+          <button class="btn-secondary" id="btn-res-title">タイトルへ / TITLE</button>
+          <button class="btn-primary" id="btn-res-retry">もう一度乗務 / RETRY</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="js/data.js"></script>
+  <script defer src="js/bgm-engine.js"></script>
+  <script defer src="js/bgm-124.js"></script>
+  <script defer src="js/bgm-142.js"></script>
+  <script defer src="js/sound.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/sim.js"></script>
+  <script defer src="js/renderer.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
