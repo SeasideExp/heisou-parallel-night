@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 'Ver.0.26';
+const APP_VERSION = 'Ver.0.26b';
 
 /* ============================================================================
    1. CONSTANTS, ROUTE GEOMETRY & CONFIGURATION
